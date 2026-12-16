@@ -9,7 +9,9 @@ $options = @('-ci', '-pack', '-configuration', 'Release', '/p:TargetArchitecture
     '/p:RuntimeIdentifiers=win-x64', '/p:InstallerRuntimeIdentifiers=win-x64',
     '/p:GenerateVSInsertionPackages=false', '/p:DotNetUseShippingVersions=true',
     "/p:Version=$version", "/p:PackageVersion=$version", '/p:PatchVersion=1160',
-    "/p:MicrosoftNETCoreAppRefVersion=$version")
+    "/p:MicrosoftNETCoreAppRefVersion=$version", '/p:RepositoryType=git',
+    '/p:RepositoryUrl=https://github.com/marius-bughiu/windowsdesktop',
+    "/p:RepositoryCommit=$(git rev-parse HEAD)", "/p:SourceRevisionId=$(git rev-parse HEAD)")
 [xml]$config = Get-Content -Raw NuGet.config
 function Add-LocalFeed([string]$name, [string]$path) {
     $source = $config.CreateElement('add')
@@ -19,9 +21,17 @@ function Add-LocalFeed([string]$name, [string]$path) {
 }
 Add-LocalFeed 'forever-core-runtime' (Join-Path $env:RUNNER_TEMP 'desktop-core-input/packages')
 if ($serviced) {
-    $package = Get-Item -LiteralPath (Join-Path $inputRoot 'Microsoft.Private.Winforms.8.0.1160.nupkg')
+    $transportVersion = "${version}-dev"
+    $package = Get-Item -LiteralPath (Join-Path $inputRoot "Microsoft.Private.Winforms.$transportVersion.nupkg")
+    $sourcePin = (Get-Content -Raw .github/fork-release/windows-candidate.json | ConvertFrom-Json).winforms
+    $receipt = Get-Content -Raw (Join-Path $inputRoot 'receipt.json') | ConvertFrom-Json
+    $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($receipt.repository -ne 'marius-bughiu/winforms' -or $receipt.source_commit -ne $sourcePin.source -or
+        $receipt.version -ne $transportVersion -or $receipt.file -ne $package.Name -or $receipt.sha256 -ne $hash) {
+        throw 'WinForms package does not match the reviewed transport source, version and hash'
+    }
     Add-LocalFeed 'forever-winforms' $inputRoot
-    $options += '/p:MicrosoftPrivateWinformsVersion=8.0.1160'
+    $options += "/p:MicrosoftPrivateWinformsVersion=$transportVersion"
 }
 $config.Save((Join-Path (Get-Location) 'NuGet.config'))
 foreach ($kind in @('Runtime', 'Ref')) {

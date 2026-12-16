@@ -24,6 +24,19 @@ $targetMsi = Stage-File "windowsdesktop-targeting-pack-$version*-win-x64.msi"
 foreach ($item in @{zip=$archive;runtime=$runtime;refs=$refs;transport=$InputPackage}.GetEnumerator()) {
     [IO.Compression.ZipFile]::ExtractToDirectory($item.Value,(Join-Path $scratch $item.Key))
 }
+[xml]$transportSpec = Get-Content -Raw (Join-Path $scratch 'transport/Microsoft.Private.Winforms.nuspec')
+$transportVersion = $transportSpec.package.metadata.version
+if ($transportSpec.package.metadata.id -ne 'Microsoft.Private.Winforms' -or
+    ((Test-Path .github/fork-release/windows-candidate.json) -and $transportVersion -ne "${version}-dev")) {
+    throw 'Unexpected WinForms transport package identity'
+}
+foreach ($pair in @{runtime='Microsoft.WindowsDesktop.App.Runtime.win-x64';refs='Microsoft.WindowsDesktop.App.Ref'}.GetEnumerator()) {
+    $spec = Get-Item -LiteralPath (Join-Path $scratch "$($pair.Key)/$($pair.Value).nuspec")
+    [xml]$xml = Get-Content -Raw $spec.FullName
+    if ($xml.package.metadata.id -ne $pair.Value -or $xml.package.metadata.version -ne $version) {
+        throw "Unexpected WindowsDesktop package identity: $($spec.Name)"
+    }
+}
 $fw = Join-Path $scratch "zip/shared/Microsoft.WindowsDesktop.App/$version"
 $config = (Get-Content -Raw (Join-Path $fw 'Microsoft.WindowsDesktop.App.runtimeconfig.json') | ConvertFrom-Json).runtimeOptions
 if ($config.framework.name -ne 'Microsoft.NETCore.App' -or $config.framework.version -ne $version -or $config.rollForward -ne 'LatestPatch') {
@@ -31,6 +44,11 @@ if ($config.framework.name -ne 'Microsoft.NETCore.App' -or $config.framework.ver
 }
 $forms = Join-Path $fw 'System.Windows.Forms.dll'
 $runtimeLib = Join-Path $scratch 'runtime/runtimes/win-x64/lib/net8.0'
+$identity = [Reflection.AssemblyName]::GetAssemblyName($forms)
+if ($identity.Name -ne 'System.Windows.Forms' -or $identity.Version -ne [version]'8.0.0.0' -or
+    [Convert]::ToHexString($identity.GetPublicKeyToken()) -ne 'B77A5C561934E089') {
+    throw 'The packaged WinForms assembly does not retain its .NET 8 binding identity'
+}
 if ((Hash $forms) -ne (Hash (Join-Path $runtimeLib 'System.Windows.Forms.dll'))) { throw 'WinForms runtime pack and archive disagree' }
 $upstream = @(Get-ChildItem (Join-Path $scratch transport) -Recurse -Filter System.Windows.Forms.dll |
     Where-Object { $_.FullName -match '[\\/]lib[\\/]net8\.0[\\/]' })
@@ -68,6 +86,6 @@ $pin = if (Test-Path .github/fork-release/windows-candidate.json) {
     (Get-Content -Raw .github/fork-release/windows-candidate.json | ConvertFrom-Json).winforms
 } else { 'diagnostic baseline WinForms' }
 $core = (Get-Content -Raw .github/fork-release/runtime-input.json | ConvertFrom-Json).runtime
-$receipt = @{source=(git rev-parse HEAD);version=$version;winforms=$pin;runtime=$core;transport_sha256=(Hash $InputPackage);managed_sha256=(Hash $forms);files=$files;runtime_msi_dlls=$runtimeCount;targeting_msi_references=$targetCount}
+$receipt = @{source=(git rev-parse HEAD);version=$version;winforms=$pin;runtime=$core;transport_version=$transportVersion;transport_sha256=(Hash $InputPackage);managed_sha256=(Hash $forms);files=$files;runtime_msi_dlls=$runtimeCount;targeting_msi_references=$targetCount}
 $receipt | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $stage 'manifest.json') -Encoding utf8
 $receipt | ConvertTo-Json -Depth 6
