@@ -1,0 +1,52 @@
+name: Build and verify WindowsDesktop x64
+on:
+  pull_request:
+    branches: [release/8.0]
+    paths:
+      - '.github/fork-release/**'
+      - '.github/workflows/windowsdesktop-input.yml'
+      - 'eng/Versions.props'
+      - 'src/windowsdesktop/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    name: WindowsDesktop SDK inputs
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Fetch the pinned WinForms transport when configured
+        id: input
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pins = '.github/fork-release/windows-candidate.json'
+          if (Test-Path $pins) {
+            python .github/fork-release/fetch-candidate.py $pins winforms "$env:RUNNER_TEMP/winforms-input"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            'serviced=true' >> $env:GITHUB_OUTPUT
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            throw 'WindowsDesktop needs the reviewed WinForms source input'
+          } else {
+            'serviced=false' >> $env:GITHUB_OUTPUT
+            'Testing the upstream packaging with the baseline transport; this run produces no candidate.' >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Build native runtime and targeting pack archives, NuGet packages and MSIs
+        shell: pwsh
+        run: ./.github/fork-release/build-windowsdesktop.ps1
+      - name: Save verified WindowsDesktop inputs
+        if: steps.input.outputs.serviced == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windowsdesktop-input-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/windowsdesktop-input
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
