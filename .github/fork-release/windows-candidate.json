@@ -1,11 +1,13 @@
 {
   "winforms": {
     "repository": "winforms",
-    "run": 49833974225,
-    "sha": "5d381c248ab8ed0441dd00297acc6f53366b17be",
-    "source": "5d381c248ab8ed0441dd00297acc6f53366b17be",
-    "id": 17016273795,
+    "run": 49838544962,
+    "sha": "80d7ce3a254ce867bc5c8c55e3a8655c3feb8843",
+    "source": "80d7ce3a254ce867bc5c8c55e3a8655c3feb8843",
+    "id": 17020135882,
     "name": "winforms-input-1",
-    "sha256": "0c5eaa7bedfc1220f2c4b1936822c427835de15a5dad1214073549e173831322"
+    "sha256": "5df90c8784a06837a64139103562b3e56bc86f0c7ca17b1fcd50a2ac6473b05c",
+    "package_version": "8.0.1160-dev",
+    "assembly_file_version": "8.0.3426.61601"
   }
 }
