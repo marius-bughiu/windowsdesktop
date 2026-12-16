@@ -21,6 +21,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Fetch the verified Core runtime, reference and Crossgen2 packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/fork-release/fetch-candidate.py .github/fork-release/runtime-input.json runtime "$env:RUNNER_TEMP/desktop-core-input"
       - name: Fetch the pinned WinForms transport when configured
         id: input
         shell: pwsh

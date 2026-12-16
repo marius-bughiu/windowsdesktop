@@ -25,6 +25,10 @@ foreach ($item in @{zip=$archive;runtime=$runtime;refs=$refs;transport=$InputPac
     [IO.Compression.ZipFile]::ExtractToDirectory($item.Value,(Join-Path $scratch $item.Key))
 }
 $fw = Join-Path $scratch "zip/shared/Microsoft.WindowsDesktop.App/$version"
+$config = (Get-Content -Raw (Join-Path $fw 'Microsoft.WindowsDesktop.App.runtimeconfig.json') | ConvertFrom-Json).runtimeOptions
+if ($config.framework.name -ne 'Microsoft.NETCore.App' -or $config.framework.version -ne $version -or $config.rollForward -ne 'LatestPatch') {
+    throw 'The packaged WindowsDesktop runtime must resolve the serviced Core runtime'
+}
 $forms = Join-Path $fw 'System.Windows.Forms.dll'
 $runtimeLib = Join-Path $scratch 'runtime/runtimes/win-x64/lib/net8.0'
 if ((Hash $forms) -ne (Hash (Join-Path $runtimeLib 'System.Windows.Forms.dll'))) { throw 'WinForms runtime pack and archive disagree' }
@@ -60,7 +64,10 @@ function Check-ManagedFiles([string]$layout, [string]$msiDir) {
 $runtimeCount = Check-ManagedFiles $fw (Expand-Msi $runtimeMsi 'runtime-msi')
 $targetCount = Check-ManagedFiles (Join-Path $scratch 'refs/ref/net8.0') (Expand-Msi $targetMsi 'target-msi')
 $files = @(Get-ChildItem $stage -File | Sort-Object Name | ForEach-Object { @{file=$_.Name;bytes=$_.Length;sha256=(Hash $_.FullName)} })
-$pin = (Get-Content -Raw .github/fork-release/windows-candidate.json | ConvertFrom-Json).winforms
-$receipt = @{source=(git rev-parse HEAD);version=$version;winforms=$pin;transport_sha256=(Hash $InputPackage);managed_sha256=(Hash $forms);files=$files;runtime_msi_dlls=$runtimeCount;targeting_msi_references=$targetCount}
+$pin = if (Test-Path .github/fork-release/windows-candidate.json) {
+    (Get-Content -Raw .github/fork-release/windows-candidate.json | ConvertFrom-Json).winforms
+} else { 'diagnostic baseline WinForms' }
+$core = (Get-Content -Raw .github/fork-release/runtime-input.json | ConvertFrom-Json).runtime
+$receipt = @{source=(git rev-parse HEAD);version=$version;winforms=$pin;runtime=$core;transport_sha256=(Hash $InputPackage);managed_sha256=(Hash $forms);files=$files;runtime_msi_dlls=$runtimeCount;targeting_msi_references=$targetCount}
 $receipt | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $stage 'manifest.json') -Encoding utf8
 $receipt | ConvertTo-Json -Depth 6

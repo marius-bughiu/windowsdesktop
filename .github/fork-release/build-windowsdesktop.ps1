@@ -4,21 +4,26 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $inputRoot = Join-Path $env:RUNNER_TEMP 'winforms-input'
 $serviced = Test-Path .github/fork-release/windows-candidate.json
-$version = if ($serviced) { '8.0.1160' } else { '8.0.34' }
+$version = '8.0.1160'
 $options = @('-ci', '-pack', '-configuration', 'Release', '/p:TargetArchitecture=x64',
     '/p:RuntimeIdentifiers=win-x64', '/p:InstallerRuntimeIdentifiers=win-x64',
     '/p:GenerateVSInsertionPackages=false', '/p:DotNetUseShippingVersions=true',
-    "/p:Version=$version", "/p:PackageVersion=$version")
+    "/p:Version=$version", "/p:PackageVersion=$version", '/p:PatchVersion=1160',
+    "/p:MicrosoftNETCoreAppRefVersion=$version")
+[xml]$config = Get-Content -Raw NuGet.config
+function Add-LocalFeed([string]$name, [string]$path) {
+    $source = $config.CreateElement('add')
+    $source.SetAttribute('key', $name)
+    $source.SetAttribute('value', $path)
+    $config.configuration.packageSources.AppendChild($source) | Out-Null
+}
+Add-LocalFeed 'forever-core-runtime' (Join-Path $env:RUNNER_TEMP 'desktop-core-input/packages')
 if ($serviced) {
     $package = Get-Item -LiteralPath (Join-Path $inputRoot 'Microsoft.Private.Winforms.8.0.1160.nupkg')
-    [xml]$config = Get-Content -Raw NuGet.config
-    $source = $config.CreateElement('add')
-    $source.SetAttribute('key', 'forever-winforms')
-    $source.SetAttribute('value', $inputRoot)
-    $config.configuration.packageSources.AppendChild($source) | Out-Null
-    $config.Save((Join-Path (Get-Location) 'NuGet.config'))
-    $options += @('/p:PatchVersion=1160', '/p:MicrosoftPrivateWinformsVersion=8.0.1160')
+    Add-LocalFeed 'forever-winforms' $inputRoot
+    $options += '/p:MicrosoftPrivateWinformsVersion=8.0.1160'
 }
+$config.Save((Join-Path (Get-Location) 'NuGet.config'))
 foreach ($kind in @('Runtime', 'Ref')) {
     $project = "src/windowsdesktop/src/sfx/Microsoft.WindowsDesktop.App.$kind.sfxproj"
     & .\build.cmd @options -projects $project
@@ -27,6 +32,13 @@ foreach ($kind in @('Runtime', 'Ref')) {
 Get-ChildItem artifacts -Recurse -File | Where-Object {
     $_.Extension -in @('.msi', '.zip', '.nupkg') -and $_.FullName -notmatch '[\\/]obj[\\/]'
 } | Select-Object -ExpandProperty FullName
-if ($serviced) {
-    & ./.github/fork-release/verify-windowsdesktop.ps1 -InputPackage $package.FullName
+if (!$serviced) {
+    $assetsFile = Get-ChildItem artifacts/obj/Microsoft.WindowsDesktop.App.Runtime -Recurse -Filter project.assets.json | Select-Object -First 1
+    $assets = Get-Content -Raw $assetsFile.FullName | ConvertFrom-Json -AsHashtable
+    $transport = $assets.libraries.GetEnumerator() | Where-Object Key -Like 'Microsoft.Private.Winforms/*'
+    $id, $baseline = $transport.Key.ToLowerInvariant().Split('/')
+    $package = $assets.packageFolders.Keys | ForEach-Object {
+        Get-Item -LiteralPath (Join-Path $_ "$id/$baseline/$id.$baseline.nupkg") -ErrorAction SilentlyContinue
+    } | Select-Object -First 1
 }
+& ./.github/fork-release/verify-windowsdesktop.ps1 -InputPackage $package.FullName

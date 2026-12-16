@@ -29,6 +29,6 @@ static (Guid Mvid, SortedDictionary<string,string> Bodies) Inspect(string path)
 
 var input = Inspect(args[0]);
 var runtime = Inspect(args[1]);
-if (!input.Bodies.SequenceEqual(runtime.Bodies))
+if (input.Mvid != runtime.Mvid || !input.Bodies.SequenceEqual(runtime.Bodies))
     throw new InvalidDataException("The shared framework's DataObject.DataStore IL differs from the WinForms input");
 Console.WriteLine($"Verified IL for {input.Bodies.Count} DataStore methods: source MVID {input.Mvid}, packaged MVID {runtime.Mvid}");

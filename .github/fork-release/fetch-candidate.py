@@ -23,7 +23,7 @@ def sha256(path):
 
 def fetch(pin, target):
     repo = pin['repository']
-    if repo != 'winforms':
+    if repo not in {'winforms', 'runtime'}:
         raise ValueError(f'Unexpected component {repo}')
     if not re.fullmatch('[a-f0-9]{40}', pin['sha']) or not re.fullmatch('[a-f0-9]{64}', pin['sha256']):
         raise ValueError('Expected immutable source and archive digests')
